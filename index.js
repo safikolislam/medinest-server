@@ -13,7 +13,7 @@ app.use(express.json());
 
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.mofktee.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
 
-// Create a MongoClient with a MongoClientOptions object to set the Stable API version
+
 const client = new MongoClient(uri, {
   serverApi: {
     version: ServerApiVersion.v1,
@@ -26,12 +26,39 @@ async function run() {
   try {
 
     await client.connect();
+
+   const database = client.db("medinest"); 
+    const medicinesCollection = database.collection("medicines");
+
+   
+    app.get('/medicines', async (req, res) => {
+      const medicines = await medicinesCollection.find().toArray();
+      res.json(medicines);
+    });
+
+  
+    app.post('/medicines', async (req, res) => {
+      const newMedicine = req.body;
+      if (!newMedicine.name || !newMedicine.image) {
+        return res.status(400).json({ message: "Name and image are required" });
+      }
+
+      try {
+        const result = await medicinesCollection.insertOne(newMedicine);
+        res.status(201).json({ insertedId: result.insertedId });
+      } catch (error) {
+        console.error("Error inserting medicine:", error);
+        res.status(500).json({ message: "Failed to save medicine" });
+      }
+    });
+
+
  
     await client.db("admin").command({ ping: 1 });
     console.log("Pinged your deployment. You successfully connected to MongoDB!");
   } finally {
   
-    await client.close();
+    // await client.close();
   }
 }
 run().catch(console.dir);
@@ -52,3 +79,5 @@ app.get('/',(req,res)=>{
 app.listen(port,()=>{
     console.log(`Server is listening on port ${port}`);
 })
+
+
