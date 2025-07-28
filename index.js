@@ -2,7 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
 dotenv.config();
-const { MongoClient, ServerApiVersion } = require('mongodb');
+const { MongoClient, ServerApiVersion,ObjectId } = require('mongodb');
 const app = express();
 const port = process.env.PORT || 3000;
 
@@ -52,7 +52,19 @@ async function run() {
       }
     });
 
-
+    app.delete('/medicines/:id', async (req, res) => {
+      const id = req.params.id;
+      try {
+        const result = await medicinesCollection.deleteOne({ _id: new ObjectId(id) });
+        if (result.deletedCount === 1) {
+          res.status(200).json({ message: "Deleted successfully" });
+        } else {
+          res.status(404).json({ message: "Medicine not found" });
+        }
+      } catch (error) {
+        res.status(500).json({ message: "Delete failed" });
+      }
+    });
  
     await client.db("admin").command({ ping: 1 });
     console.log("Pinged your deployment. You successfully connected to MongoDB!");
