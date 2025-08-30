@@ -2,7 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
 
-const { MongoClient, ServerApiVersion } = require('mongodb');
+const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 
 
 dotenv.config();
@@ -12,11 +12,11 @@ const port = process.env.PORT || 3000;
 
 app.use(express.json())
 
- app.use(cors({
-   origin: 'http://localhost:5173', 
-   methods: ['GET', 'POST', 'PUT', 'DELETE'],
-   credentials: true,
- }));
+  app.use(cors({
+    origin: 'http://localhost:5173', 
+    methods: ['GET', 'POST', 'PUT', 'DELETE'],
+    credentials: true,
+  }));
 
 
 
@@ -89,6 +89,23 @@ async function run() {
       if (!result) return res.status(404).send({ message: 'User Not Found' });
       res.send({ role: result?.role });
     });
+  
+    app.patch('/quantity-update/:id',async(req,res)=>{
+      const id = req.params.id
+      const {quantityToUpdate,status} = req.body
+      const filter ={_id:new ObjectId(id)}
+      const updateDoc={
+        $inc:{
+          quantity:
+          status === 'increase' ? quantityToUpdate : -quantityToUpdate,
+        }
+      }
+         const result = await plantsCollection.updateOne(filter, updateDoc)
+      console.log(result)
+      res.send(result)
+    })
+
+
 
    
     await client.db("admin").command({ ping: 1 });
