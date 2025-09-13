@@ -1,15 +1,16 @@
-
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const jwt = require('jsonwebtoken');
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 
+
 dotenv.config();
+
 const app = express();
 const port = process.env.PORT || 3000;
 
-app.use(express.json());
+
 app.use(
   cors({
     origin: ['http://localhost:5173', 'http://localhost:5174'],
@@ -18,6 +19,8 @@ app.use(
     optionsSuccessStatus: 200,
   })
 );
+
+app.use(express.json());
 
 
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.mofktee.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
@@ -49,6 +52,8 @@ async function run() {
 run().catch(console.dir);
 
 
+
+
 const verifyToken = (req, res, next) => {
   const authHeader = req.headers.authorization;
   const token = authHeader && authHeader.split(' ')[1];
@@ -62,12 +67,20 @@ const verifyToken = (req, res, next) => {
   });
 };
 
-
 const verifySeller = async (req, res, next) => {
   const email = req?.user?.email;
   const user = await usersCollection.findOne({ email });
   if (!user || user.role !== 'seller') {
     return res.status(403).send({ message: 'Seller only action!', role: user?.role });
+  }
+  next();
+};
+
+const verifyAdmin = async (req, res, next) => {
+  const email = req.user?.email;
+  const user = await usersCollection.findOne({ email });
+  if (!user || user.role !== 'admin') {
+    return res.status(403).send({ message: 'Admin only action!' });
   }
   next();
 };
@@ -118,28 +131,21 @@ app.get('/user/role/:email', verifyToken, async (req, res) => {
 });
 
 
-
-app.get('/admin/medicines', verifyToken, async (req, res) => {
-
-  const user = await usersCollection.findOne({ email: req.user.email });
-  if (!user || user.role !== 'admin') return res.status(403).send({ message: 'Admin only' });
-
+app.get('/admin/medicines', verifyToken, verifyAdmin, async (req, res) => {
   const medicines = await medicinesCollection.find().toArray();
   res.json(medicines);
 });
 
 
-
 app.post('/medicines', verifyToken, verifySeller, async (req, res) => {
   const newMedicine = req.body;
   const email = req.user?.email;
-console.log("User from token:", req.user);
+  console.log("User from token:", req.user);
 
   if (!email) return res.status(401).json({ message: "Unauthorized" });
 
   if (!newMedicine.name || !newMedicine.image)
     return res.status(400).json({ message: "Name and image are required" });
-
 
   newMedicine.sellerEmails = newMedicine.sellerEmails || [];
 
@@ -160,7 +166,6 @@ console.log("User from token:", req.user);
 });
 
 
-
 app.get('/medicines', verifyToken, verifySeller, async (req, res) => {
   try {
     const email = req.user.email;
@@ -175,8 +180,7 @@ app.get('/medicines', verifyToken, verifySeller, async (req, res) => {
 });
 
 
-
-app.patch('/quantity-update/:id', async (req, res) => {
+app.patch('/quantity-update/:id', verifyToken, verifySeller, async (req, res) => {
   try {
     const { id } = req.params;
     const { quantityToUpdate, status } = req.body;
@@ -205,8 +209,6 @@ app.patch('/quantity-update/:id', async (req, res) => {
 });
 
 
-
-
 app.post('/cart-add/:medicineId', verifyToken, async (req, res) => {
   try {
     const { medicineId } = req.params;
@@ -216,6 +218,7 @@ app.post('/cart-add/:medicineId', verifyToken, async (req, res) => {
     if (!medicine) return res.status(404).send({ message: 'Medicine not found' });
 
     const user = await usersCollection.findOne({ email });
+    if (!user) return res.status(404).send({ message: 'User not found' });
 
     const existingItem = user.cart.find(item => item.medicineId === medicineId);
 
@@ -227,10 +230,18 @@ app.post('/cart-add/:medicineId', verifyToken, async (req, res) => {
     } else {
       await usersCollection.updateOne(
         { email },
-        { $push: { cart: { medicineId: medicineId, quantity: 1 } } }
+        { 
+          $push: { 
+            cart: {
+              medicineId,
+              quantity: 1,
+              name: medicine.name, 
+              price: medicine.price
+            }
+          } 
+        }
       );
     }
-
     res.send({ success: true, message: 'Item added to cart' });
   } catch (error) {
     console.error('Error adding item to cart:', error);
@@ -278,9 +289,7 @@ app.delete('/cart-clear', verifyToken, async (req, res) => {
 });
 
 
-
-
-app.patch('/medicines/:id/toggle-slider', async (req, res) => {
+app.patch('/medicines/:id/toggle-slider', verifyToken, verifyAdmin, async (req, res) => {
   const { id } = req.params;
   const medicine = await medicinesCollection.findOne({ _id: new ObjectId(id) });
   if (!medicine) return res.status(404).send({ message: 'Medicine not found' });
@@ -299,9 +308,7 @@ app.get('/slider-medicines', async (req, res) => {
 });
 
 
-
-
-app.get('/all-users',verifyToken, async (req, res) => {
+app.get('/all-users', verifyToken, async (req, res) => {
   try {
     const filter = { email: { $ne: req.user.email } }; 
     const users = await usersCollection.find(filter).toArray();
@@ -311,7 +318,6 @@ app.get('/all-users',verifyToken, async (req, res) => {
     res.status(500).send({ message: 'Server error' });
   }
 });
-
 
 
 app.patch('/user/role/update/:email', verifyToken, async (req, res) => {
@@ -327,9 +333,6 @@ app.patch('/user/role/update/:email', verifyToken, async (req, res) => {
 });
 
 
-
-
-
 app.get('/', (req, res) => {
   res.send('Medinest server is running');
 });
@@ -338,7 +341,6 @@ app.get('/', (req, res) => {
 app.listen(port, () => {
   console.log(`Server is listening on port ${port}`);
 });
-
 
 
 
