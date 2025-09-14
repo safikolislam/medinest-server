@@ -34,14 +34,14 @@ const client = new MongoClient(uri, {
 
 let medicinesCollection;
 let usersCollection;
-
+let categoriesCollection;
 async function run() {
   try {
     await client.connect();
     const database = client.db('medinest');
     medicinesCollection = database.collection('medicines');
     usersCollection = database.collection('users');
-
+   categoriesCollection = database.collection('categories');
     await client.db('admin').command({ ping: 1 });
     console.log('Connected to MongoDB!');
   } catch (error) {
@@ -176,6 +176,20 @@ app.get('/medicines', verifyToken, verifySeller, async (req, res) => {
   } catch (error) {
     console.error("Error fetching medicines:", error);
     res.status(500).json({ message: "Failed to fetch medicines" });
+  }
+});
+
+
+// Add this new endpoint to your Express server file (app.js or server.js)
+
+// Get all medicines with a discount
+app.get('/discount-medicines', async (req, res) => {
+  try {
+    const discountedMedicines = await medicinesCollection.find({ discount: { $gt: 0 } }).toArray();
+    res.json(discountedMedicines);
+  } catch (error) {
+    console.error('Error fetching discounted medicines:', error);
+    res.status(500).json({ message: 'Failed to fetch discounted medicines' });
   }
 });
 
@@ -331,6 +345,87 @@ app.patch('/user/role/update/:email', verifyToken, async (req, res) => {
 
   res.send(result);
 });
+
+// Get all categories (Admin only)
+
+
+// Add a new category (Admin only)
+app.get("/categories",  async (req, res) => {
+  try {
+    const categories = await categoriesCollection
+      .aggregate([
+        {
+          $group: {
+            _id: "$categoryName", // group by categoryName
+            categoryName: { $first: "$categoryName" }, // pick the first name
+            categoryImage: { $first: "$categoryImage" }, // pick the first product image
+          },
+        },
+        { $sort: { categoryName: 1 } }, // optional: sort alphabetically
+      ])
+      .toArray();
+
+    res.json(categories);
+  } catch (error) {
+    console.error("Error fetching categories:", error);
+    res.status(500).send({ message: "Internal Server Error" });
+  }
+});
+app.post('/categories',  async (req, res) => {
+  try {
+    const newCategory = req.body;
+
+    if (!newCategory.categoryName || !newCategory.categoryImage) {
+      return res.status(400).send({ message: 'Category name and image are required' });
+    }
+
+    const result = await categoriesCollection.insertOne(newCategory);
+    res.status(201).send({ success: true, insertedId: result.insertedId });
+  } catch (error) {
+    console.error('Error adding category:', error);
+    res.status(500).send({ message: 'Internal Server Error' });
+  }
+});
+
+
+// Update a category (Admin only)
+app.patch('/categories/:id', verifyToken, verifyAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const updatedData = req.body;
+    const result = await categoriesCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: updatedData }
+    );
+    if (result.matchedCount === 0) {
+      return res.status(404).send({ message: 'Category not found' });
+    }
+    res.send({ success: true, result });
+  } catch (error) {
+    console.error('Error updating category:', error);
+    res.status(500).send({ message: 'Internal Server Error' });
+  }
+});
+
+// Delete a category (Admin only)
+app.delete('/categories/:id', verifyToken, verifyAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await categoriesCollection.deleteOne({ _id: new ObjectId(id) });
+    if (result.deletedCount === 0) {
+      return res.status(404).send({ message: 'Category not found' });
+    }
+    res.send({ success: true, message: 'Category deleted' });
+  } catch (error) {
+    console.error('Error deleting category:', error);
+    res.status(500).send({ message: 'Internal Server Error' });
+  }
+});
+
+
+
+
+
 
 
 app.get('/', (req, res) => {
