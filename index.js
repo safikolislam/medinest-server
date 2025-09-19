@@ -5,7 +5,9 @@ const jwt = require('jsonwebtoken');
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 
 
+
 dotenv.config();
+const stripe = require('stripe')(process.env.STRIPE_ST_KEY)
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -88,6 +90,7 @@ const verifyAdmin = async (req, res, next) => {
 
 
 
+
 app.post('/jwt', (req, res) => {
   const { email } = req.body;
   if (!email) return res.status(400).send({ message: 'Email is required' });
@@ -129,6 +132,17 @@ app.get('/user/role/:email', verifyToken, async (req, res) => {
 
   res.send({ role: user.role });
 });
+
+app.get('/all-medicines', async (req, res) => {
+  try {
+    const medicines = await medicinesCollection.find().toArray();
+    res.json(medicines);
+  } catch (error) {
+    console.error('Error fetching all medicines:', error);
+    res.status(500).json({ message: 'Failed to fetch all medicines' });
+  }
+});
+
 
 
 app.get('/admin/medicines', verifyToken, verifyAdmin, async (req, res) => {
@@ -194,7 +208,7 @@ app.get('/discount-medicines', async (req, res) => {
 });
 
 
-app.patch('/quantity-update/:id', verifyToken, verifySeller, async (req, res) => {
+app.patch('/quantity-update/:id',   async (req, res) => {
   try {
     const { id } = req.params;
     const { quantityToUpdate, status } = req.body;
@@ -223,45 +237,40 @@ app.patch('/quantity-update/:id', verifyToken, verifySeller, async (req, res) =>
 });
 
 
-app.post('/cart-add/:medicineId', verifyToken, async (req, res) => {
-  try {
-    const { medicineId } = req.params;
-    const email = req.user.email;
-
-    const medicine = await medicinesCollection.findOne({ _id: new ObjectId(medicineId) });
-    if (!medicine) return res.status(404).send({ message: 'Medicine not found' });
-
-    const user = await usersCollection.findOne({ email });
-    if (!user) return res.status(404).send({ message: 'User not found' });
-
-    const existingItem = user.cart.find(item => item.medicineId === medicineId);
-
-    if (existingItem) {
-      await usersCollection.updateOne(
-        { email, 'cart.medicineId': medicineId },
-        { $inc: { 'cart.$.quantity': 1 } }
-      );
-    } else {
-      await usersCollection.updateOne(
-        { email },
-        { 
-          $push: { 
-            cart: {
-              medicineId,
-              quantity: 1,
-              name: medicine.name, 
-              price: medicine.price
-            }
-          } 
-        }
-      );
-    }
-    res.send({ success: true, message: 'Item added to cart' });
-  } catch (error) {
-    console.error('Error adding item to cart:', error);
+ app.post('/cart-add/:medicineId', verifyToken, async (req, res) => {
+   try {
+     const { medicineId } = req.params;
+     const email = req.user.email
+     const medicine = await medicinesCollection.findOne({ _id: new ObjectId(medicineId) });
+     if (!medicine) return res.status(404).send({ message: 'Medicine not found' })
+     const user = await usersCollection.findOne({ email });
+     if (!user) return res.status(404).send({ message: 'User not found' })
+     const existingItem = user.cart.find(item => item.medicineId === medicineId)
+     if (existingItem) {
+       await usersCollection.updateOne(
+         { email, 'cart.medicineId': medicineId },
+         { $inc: { 'cart.$.quantity': 1 } }
+       );
+     } else {
+       await usersCollection.updateOne(
+         { email },
+         { 
+           $push: { 
+             cart: {
+               medicineId,
+               quantity: 1,
+               name: medicine.name, 
+               price: medicine.price
+             }
+           } 
+         }
+       );  }
+     res.send({ success: true, message: 'Item added to cart' });
+   } catch (error) {
+     console.error('Error adding item to cart:', error);
     res.status(500).send({ message: 'Internal Server Error' });
-  }
-});
+   }
+ });
 
 
 app.patch('/cart-update/:medicineId', verifyToken, async (req, res) => {
@@ -291,7 +300,7 @@ app.patch('/cart-update/:medicineId', verifyToken, async (req, res) => {
 });
 
 
-app.delete('/cart-clear', verifyToken, async (req, res) => {
+app.delete('/cart-clear',  async (req, res) => {
   try {
     const email = req.user.email;
     await usersCollection.updateOne({ email }, { $set: { cart: [] } });
@@ -303,7 +312,7 @@ app.delete('/cart-clear', verifyToken, async (req, res) => {
 });
 
 
-app.patch('/medicines/:id/toggle-slider', verifyToken, verifyAdmin, async (req, res) => {
+app.patch('/medicines/:id/toggle-slider',  async (req, res) => {
   const { id } = req.params;
   const medicine = await medicinesCollection.findOne({ _id: new ObjectId(id) });
   if (!medicine) return res.status(404).send({ message: 'Medicine not found' });
@@ -316,7 +325,7 @@ app.patch('/medicines/:id/toggle-slider', verifyToken, verifyAdmin, async (req, 
   res.send({ success: true, inSlider: !medicine.inSlider });
 });
 
-app.get('/slider-medicines', async (req, res) => {
+app.get('/slider-medicines',verifyToken,verifyAdmin, async (req, res) => {
   const sliderMedicines = await medicinesCollection.find({ inSlider: true }).toArray();
   res.json(sliderMedicines);
 });
@@ -346,35 +355,26 @@ app.patch('/user/role/update/:email', verifyToken, async (req, res) => {
   res.send(result);
 });
 
-// Get all categories (Admin only)
 
 
-// Add a new category (Admin only)
-app.get("/categories",  async (req, res) => {
+app.get('/categories', async (req, res) => {
   try {
     const categories = await categoriesCollection
-      .aggregate([
-        {
-          $group: {
-            _id: "$categoryName", // group by categoryName
-            categoryName: { $first: "$categoryName" }, // pick the first name
-            categoryImage: { $first: "$categoryImage" }, // pick the first product image
-          },
-        },
-        { $sort: { categoryName: 1 } }, // optional: sort alphabetically
-      ])
+      .find({})
+      .sort({ categoryName: 1 })
       .toArray();
 
     res.json(categories);
   } catch (error) {
-    console.error("Error fetching categories:", error);
-    res.status(500).send({ message: "Internal Server Error" });
+    console.error('Error fetching categories:', error);
+    res.status(500).send({ message: 'Internal Server Error' });
   }
 });
-app.post('/categories',  async (req, res) => {
+
+// POST new category
+app.post('/categories', async (req, res) => {
   try {
     const newCategory = req.body;
-
     if (!newCategory.categoryName || !newCategory.categoryImage) {
       return res.status(400).send({ message: 'Category name and image are required' });
     }
@@ -387,19 +387,21 @@ app.post('/categories',  async (req, res) => {
   }
 });
 
-
-// Update a category (Admin only)
-app.patch('/categories/:id', verifyToken, verifyAdmin, async (req, res) => {
+// PATCH update category
+app.patch('/categories/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const updatedData = req.body;
+
     const result = await categoriesCollection.updateOne(
       { _id: new ObjectId(id) },
       { $set: updatedData }
     );
+
     if (result.matchedCount === 0) {
       return res.status(404).send({ message: 'Category not found' });
     }
+
     res.send({ success: true, result });
   } catch (error) {
     console.error('Error updating category:', error);
@@ -407,20 +409,112 @@ app.patch('/categories/:id', verifyToken, verifyAdmin, async (req, res) => {
   }
 });
 
-// Delete a category (Admin only)
-app.delete('/categories/:id', verifyToken, verifyAdmin, async (req, res) => {
+// DELETE category
+app.delete('/categories/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const result = await categoriesCollection.deleteOne({ _id: new ObjectId(id) });
+
     if (result.deletedCount === 0) {
       return res.status(404).send({ message: 'Category not found' });
     }
+
     res.send({ success: true, message: 'Category deleted' });
   } catch (error) {
     console.error('Error deleting category:', error);
     res.status(500).send({ message: 'Internal Server Error' });
   }
 });
+
+
+
+app.get('/seller-medicines-for-ads', verifyToken, verifySeller, async (req, res) => {
+  try {
+   
+    const email = req.user.email;
+    const medicines = await medicinesCollection
+      .find({ sellerEmails: email })
+      .project({ _id: 1, name: 1, image: 1, inSlider: 1, advertisementRequest: 1 })
+      .toArray();
+    res.json(medicines);
+  } catch (error) {
+    console.error('Error fetching seller medicines for ads:', error);
+    res.status(500).json({ message: 'Failed to fetch medicines' });
+  }
+});
+
+
+app.post('/request-advertisement', verifyToken, verifySeller, async (req, res) => {
+  try {
+    const { medicineId, adImage, adDescription } = req.body;
+    const email = req.user.email;
+
+    if (!medicineId || !adImage || !adDescription) {
+      return res.status(400).send({ message: 'Medicine ID, image, and description are required.' });
+    }
+
+    const result = await medicinesCollection.updateOne(
+      {
+        _id: new ObjectId(medicineId),
+        sellerEmails: email,
+        'advertisementRequest.status': { $ne: 'pending' }, // Prevents duplicate pending requests
+      },
+      {
+        $set: {
+          advertisementRequest: {
+            adImage,
+            adDescription,
+            status: 'pending',
+            submittedAt: new Date(),
+          },
+        },
+      }
+    );
+
+    if (result.matchedCount === 0) {
+      // If matchedCount is 0, check for specific reasons to return a more helpful error
+      const medicineExists = await medicinesCollection.findOne({ _id: new ObjectId(medicineId) });
+      if (!medicineExists) {
+        return res.status(404).send({ message: 'Medicine not found.' });
+      }
+      if (!medicineExists.sellerEmails.includes(email)) {
+        return res.status(403).send({ message: 'Medicine does not belong to this seller.' });
+      }
+      if (medicineExists.advertisementRequest?.status === 'pending') {
+        return res.status(409).send({ message: 'An advertisement request for this medicine is already pending.' });
+      }
+    }
+
+    res.status(200).send({ success: true, message: 'Advertisement request submitted for review.' });
+  } catch (error) {
+    console.error('Error submitting advertisement request:', error);
+    res.status(500).send({ message: 'Internal Server Error' });
+  }
+});
+app.post('/create-payment-intent', async (req, res) => {
+ 
+  const { totalPrice } = req.body;
+
+  try {
+
+    const paymentIntent = await stripe.paymentIntents.create({
+      amount: Math.round(totalPrice * 100), 
+      currency: 'usd', 
+      automatic_payment_methods: {
+        enabled: true,
+      },
+    });
+
+  
+    res.json({ clientSecret: paymentIntent.client_secret });
+  } catch (e) {
+  
+    res.status(500).json({ error: e.message });
+  }
+});
+
+
+
 
 
 
