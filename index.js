@@ -37,6 +37,7 @@ const client = new MongoClient(uri, {
 let medicinesCollection;
 let usersCollection;
 let categoriesCollection;
+let orderCollection;
 async function run() {
   try {
     await client.connect();
@@ -44,6 +45,7 @@ async function run() {
     medicinesCollection = database.collection('medicines');
     usersCollection = database.collection('users');
    categoriesCollection = database.collection('categories');
+   orderCollection=database.collection('orders')
     await client.db('admin').command({ ping: 1 });
     console.log('Connected to MongoDB!');
   } catch (error) {
@@ -325,7 +327,7 @@ app.patch('/medicines/:id/toggle-slider',  async (req, res) => {
   res.send({ success: true, inSlider: !medicine.inSlider });
 });
 
-app.get('/slider-medicines',verifyToken,verifyAdmin, async (req, res) => {
+app.get('/slider-medicines', async (req, res) => {
   const sliderMedicines = await medicinesCollection.find({ inSlider: true }).toArray();
   res.json(sliderMedicines);
 });
@@ -512,6 +514,31 @@ app.post('/create-payment-intent', async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+
+
+  app.post('/save-order', async (req, res) => {
+      const order = req.body;
+      const result = await orderCollection.insertOne(order);
+      res.send(result);
+    });
+
+app.get('/user-orders',verifyToken,  async (req, res) => {
+  try {
+    const userEmail = req.user.email;
+    if (!userEmail) {
+      return res.status(400).send({ message: 'User email not found in token' });
+    }
+    const orders = await orderCollection
+      .find({ userEmail })
+      .sort({ transactionId: -1 })
+      .toArray();
+    res.send(orders);
+  } catch (error) {
+    console.error('Error fetching user orders:', error);
+    res.status(500).send({ message: 'Internal Server Error' });
+  }
+});
+
 
 
 
