@@ -515,12 +515,20 @@ app.post('/create-payment-intent', async (req, res) => {
   }
 });
 
+app.post('/save-order', async (req, res) => {
+    const orderData = req.body;
 
-  app.post('/save-order', async (req, res) => {
-      const order = req.body;
-      const result = await orderCollection.insertOne(order);
-      res.send(result);
-    });
+ 
+    const newOrder = {
+        ...orderData,
+        status: 'pending', 
+        createdAt: new Date(), 
+    };
+
+   
+    const result = await orderCollection.insertOne(newOrder);
+    res.send(result);
+});
 
 //admin payment
 
@@ -638,7 +646,21 @@ app.get('/admin/sales-history', async (req, res) => {
 });
 
 
+//user history
 
+app.get('/user/my-orders', async (req, res) => {
+    const userEmail = req.query.email;
+    if (!userEmail) {
+        return res.status(400).send({ message: 'User email is required' });
+    }
+    try {
+        const orders = await orderCollection.find({ userEmail }).toArray();
+        res.send(orders);
+    } catch (error) {
+        console.error('Error fetching user orders:', error);
+        res.status(500).send({ message: 'Internal Server Error' });
+    }
+});
 
 
 
