@@ -40,7 +40,7 @@ let categoriesCollection;
 let orderCollection;
 async function run() {
   try {
-    await client.connect();
+    // await client.connect();
     const database = client.db('medinest');
     medicinesCollection = database.collection('medicines');
     usersCollection = database.collection('users');
@@ -196,7 +196,7 @@ app.get('/medicines', verifyToken, verifySeller, async (req, res) => {
 });
 
 
-// Add this new endpoint to your Express server file (app.js or server.js)
+
 
 // Get all medicines with a discount
 app.get('/discount-medicines', async (req, res) => {
@@ -474,7 +474,7 @@ app.post('/request-advertisement', verifyToken, verifySeller, async (req, res) =
     );
 
     if (result.matchedCount === 0) {
-      // If matchedCount is 0, check for specific reasons to return a more helpful error
+    
       const medicineExists = await medicinesCollection.findOne({ _id: new ObjectId(medicineId) });
       if (!medicineExists) {
         return res.status(404).send({ message: 'Medicine not found.' });
@@ -522,20 +522,118 @@ app.post('/create-payment-intent', async (req, res) => {
       res.send(result);
     });
 
-app.get('/user-orders',verifyToken,  async (req, res) => {
+//admin payment
+
+
+app.get('/admin/all-orders', async (req, res) => {
   try {
-    const userEmail = req.user.email;
-    if (!userEmail) {
-      return res.status(400).send({ message: 'User email not found in token' });
-    }
-    const orders = await orderCollection
-      .find({ userEmail })
-      .sort({ transactionId: -1 })
-      .toArray();
-    res.send(orders);
+    const orders = await orderCollection.find().toArray();
+    res.json(orders);
   } catch (error) {
-    console.error('Error fetching user orders:', error);
+    console.error('Error fetching all orders:', error);
+    res.status(500).json({ message: 'Failed to fetch all orders' });
+  }
+});
+
+app.patch('/admin/orders/accept/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await orderCollection.updateOne(
+      { _id: new ObjectId(id) },
+      { $set: { status: 'paid' } }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).send({ message: 'Order not found' });
+    }
+    res.send({ success: true, message: 'Order status updated to paid' });
+  } catch (error) {
+    console.error('Error accepting payment:', error);
     res.status(500).send({ message: 'Internal Server Error' });
+  }
+});
+
+// New endpoint to get admin statistics
+app.get('/admin/stats', async (req, res) => {
+  try {
+    const allOrders = await orderCollection.find().toArray();
+
+    let totalRevenue = 0;
+    let totalPaid = 0;
+    let totalPending = 0;
+
+    allOrders.forEach(order => {
+      // Use optional chaining and default to 0 to handle missing `totalPrice`
+      const price = order.totalPrice || 0;
+      totalRevenue += price;
+
+      if (order.status === 'paid') {
+        totalPaid += price;
+      } else {
+        totalPending += price;
+      }
+    });
+
+    res.json({
+      totalRevenue: totalRevenue.toFixed(2),
+      totalPaid: totalPaid.toFixed(2),
+      totalPending: totalPending.toFixed(2),
+    });
+  } catch (error) {
+    console.error('Error fetching admin statistics:', error);
+    res.status(500).json({ message: 'Failed to fetch statistics' });
+  }
+});
+
+// New endpoint to get sales history for a chart
+app.get('/admin/sales-history', async (req, res) => {
+  try {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const sevenDaysAgo = new Date(today);
+    sevenDaysAgo.setDate(today.getDate() - 6);
+
+ 
+    const salesHistory = await orderCollection.aggregate([
+      {
+        $match: {
+          createdAt: { $gte: sevenDaysAgo },
+          status: 'paid'
+        }
+      },
+      {
+        $group: {
+          _id: {
+            $dateToString: { format: "%Y-%m-%d", date: "$createdAt" }
+          },
+          dailySales: { $sum: "$totalPrice" }
+        }
+      },
+      {
+        $sort: { _id: 1 }
+      }
+    ]).toArray();
+
+    // Fill in missing dates with zero sales
+    const result = [];
+    for (let i = 0; i < 7; i++) {
+      const date = new Date(sevenDaysAgo);
+      date.setDate(sevenDaysAgo.getDate() + i);
+      const dateString = date.toISOString().slice(0, 10);
+      
+      const salesData = salesHistory.find(d => d._id === dateString);
+      result.push({
+        date: dateString,
+        sales: salesData ? salesData.dailySales : 0
+      });
+    }
+
+    res.json(result);
+
+  } catch (error) {
+    console.error('Error fetching sales history:', error);
+    res.status(500).json({ message: 'Failed to fetch sales history' });
   }
 });
 
