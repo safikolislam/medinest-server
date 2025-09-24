@@ -38,22 +38,22 @@ let medicinesCollection;
 let usersCollection;
 let categoriesCollection;
 let orderCollection;
-async function run() {
-  try {
+// async function run() {
+//   try {
     // await client.connect();
     const database = client.db('medinest');
     medicinesCollection = database.collection('medicines');
     usersCollection = database.collection('users');
    categoriesCollection = database.collection('categories');
    orderCollection=database.collection('orders')
-    await client.db('admin').command({ ping: 1 });
-    console.log('Connected to MongoDB!');
-  } catch (error) {
-    console.error('DB connection failed:', error);
-    process.exit(1); 
-  }
-}
-run().catch(console.dir);
+//     await client.db('admin').command({ ping: 1 });
+//     console.log('Connected to MongoDB!');
+//   } catch (error) {
+//     console.error('DB connection failed:', error);
+//     process.exit(1); 
+//   }
+// }
+// run().catch(console.dir);
 
 
 
@@ -152,29 +152,25 @@ app.get('/admin/medicines', verifyToken, verifyAdmin, async (req, res) => {
   res.json(medicines);
 });
 
-
 app.post('/medicines', verifyToken, verifySeller, async (req, res) => {
-  const newMedicine = req.body;
-  const email = req.user?.email;
-  console.log("User from token:", req.user);
-
-  if (!email) return res.status(401).json({ message: "Unauthorized" });
-
-  if (!newMedicine.name || !newMedicine.image)
-    return res.status(400).json({ message: "Name and image are required" });
-
-  newMedicine.sellerEmails = newMedicine.sellerEmails || [];
-
-  if (!newMedicine.sellerEmails.includes(email)) {
-    newMedicine.sellerEmails.push(email);
-  }
-
-  newMedicine.inSlider = false;
-  newMedicine.createdAt = new Date();
-
   try {
+    const newMedicine = req.body;
+    const sellerEmail = req.user?.email;
+
+    if (!sellerEmail) return res.status(401).json({ message: "Unauthorized" });
+    if (!newMedicine.name || !newMedicine.image)
+      return res.status(400).json({ message: "Name and image are required" });
+
+    // Set single seller email
+    newMedicine.sellerEmail = sellerEmail;
+
+    newMedicine.inSlider = false;
+    newMedicine.createdAt = new Date();
+
     const result = await medicinesCollection.insertOne(newMedicine);
+
     res.status(201).json({ insertedId: result.insertedId });
+
   } catch (error) {
     console.error("Error inserting medicine:", error);
     res.status(500).json({ message: "Failed to save medicine" });
@@ -182,11 +178,13 @@ app.post('/medicines', verifyToken, verifySeller, async (req, res) => {
 });
 
 
+
 app.get('/medicines', verifyToken, verifySeller, async (req, res) => {
   try {
     const email = req.user.email;
     const medicines = await medicinesCollection
-      .find({ sellerEmails: email })
+     
+      .find({ sellerEmail: email })
       .toArray();
     res.json(medicines);
   } catch (error) {
@@ -194,6 +192,7 @@ app.get('/medicines', verifyToken, verifySeller, async (req, res) => {
     res.status(500).json({ message: "Failed to fetch medicines" });
   }
 });
+
 
 
 
@@ -430,14 +429,16 @@ app.delete('/categories/:id', async (req, res) => {
 
 
 
+
 app.get('/seller-medicines-for-ads', verifyToken, verifySeller, async (req, res) => {
   try {
-   
     const email = req.user.email;
+
     const medicines = await medicinesCollection
-      .find({ sellerEmails: email })
+      .find({ sellerEmail: email }) // ✅ using singular sellerEmail
       .project({ _id: 1, name: 1, image: 1, inSlider: 1, advertisementRequest: 1 })
       .toArray();
+
     res.json(medicines);
   } catch (error) {
     console.error('Error fetching seller medicines for ads:', error);
@@ -452,14 +453,16 @@ app.post('/request-advertisement', verifyToken, verifySeller, async (req, res) =
     const email = req.user.email;
 
     if (!medicineId || !adImage || !adDescription) {
-      return res.status(400).send({ message: 'Medicine ID, image, and description are required.' });
+      return res.status(400).json({
+        message: 'Medicine ID, image, and description are required.',
+      });
     }
 
     const result = await medicinesCollection.updateOne(
       {
         _id: new ObjectId(medicineId),
-        sellerEmails: email,
-        'advertisementRequest.status': { $ne: 'pending' }, // Prevents duplicate pending requests
+        sellerEmail: email, // ✅ singular sellerEmail
+        'advertisementRequest.status': { $ne: 'pending' },
       },
       {
         $set: {
@@ -474,25 +477,37 @@ app.post('/request-advertisement', verifyToken, verifySeller, async (req, res) =
     );
 
     if (result.matchedCount === 0) {
-    
-      const medicineExists = await medicinesCollection.findOne({ _id: new ObjectId(medicineId) });
+      const medicineExists = await medicinesCollection.findOne({
+        _id: new ObjectId(medicineId),
+      });
+
       if (!medicineExists) {
-        return res.status(404).send({ message: 'Medicine not found.' });
+        return res.status(404).json({ message: 'Medicine not found.' });
       }
-      if (!medicineExists.sellerEmails.includes(email)) {
-        return res.status(403).send({ message: 'Medicine does not belong to this seller.' });
+
+      if (medicineExists.sellerEmail !== email) {
+        return res.status(403).json({
+          message: 'Medicine does not belong to this seller.',
+        });
       }
+
       if (medicineExists.advertisementRequest?.status === 'pending') {
-        return res.status(409).send({ message: 'An advertisement request for this medicine is already pending.' });
+        return res.status(409).json({
+          message: 'An advertisement request for this medicine is already pending.',
+        });
       }
     }
 
-    res.status(200).send({ success: true, message: 'Advertisement request submitted for review.' });
+    res.status(200).json({
+      success: true,
+      message: 'Advertisement request submitted for review.',
+    });
   } catch (error) {
     console.error('Error submitting advertisement request:', error);
-    res.status(500).send({ message: 'Internal Server Error' });
+    res.status(500).json({ message: 'Internal Server Error' });
   }
 });
+
 app.post('/create-payment-intent', async (req, res) => {
  
   const { totalPrice } = req.body;
@@ -514,21 +529,39 @@ app.post('/create-payment-intent', async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
+// save order
 
+
+app.post('/add-medicine', async (req, res) => {
+    const medicineData = req.body;
+    const sellerEmail = medicineData.sellerEmail; 
+
+    const newMedicine = {
+        ...medicineData,
+        sellerEmail, 
+        createdAt: new Date()
+    };
+
+    const result = await medicinesCollection.insertOne(newMedicine);
+    res.send(result);
+});
+
+
+// Save order with status 'pending'
 app.post('/save-order', async (req, res) => {
     const orderData = req.body;
 
- 
     const newOrder = {
         ...orderData,
-        status: 'pending', 
-        createdAt: new Date(), 
+        status: 'pending',   // default status
+        createdAt: new Date()
     };
 
-   
     const result = await orderCollection.insertOne(newOrder);
     res.send(result);
 });
+
+
 
 //admin payment
 
@@ -663,6 +696,69 @@ app.get('/user/my-orders', async (req, res) => {
 });
 
 
+// Endpoint to fetch a seller's complete payment history
+
+app.get('/seller-orders', async (req, res) => {
+  const sellerEmail = req.query.email;
+
+  if (!sellerEmail) {
+    return res.status(400).send({ error: 'Seller email required' });
+  }
+
+  const orders = await orderCollection
+    .find({ "cart.sellerEmail": sellerEmail })
+    .sort({ createdAt: -1 })
+    .toArray();
+
+  // Filter cart items for this seller only
+  const filteredOrders = orders.map(order => ({
+    ...order,
+    cart: order.cart.filter(item => item.sellerEmail === sellerEmail)
+  }));
+
+  res.send(filteredOrders);
+});
+//seller homepage
+
+
+
+app.get('/seller/stats', verifyToken, verifySeller, async (req, res) => {
+  try {
+    const sellerEmail = req.user.email;
+
+    const orders = await orderCollection
+      .find({ "cart.sellerEmail": sellerEmail })
+      .toArray();
+
+    let totalPaid = 0;
+    let totalPending = 0;
+
+    orders.forEach(order => {
+      // Filter the items that belong to the current seller
+      const sellerItems = order.cart.filter(item => item.sellerEmail === sellerEmail);
+      
+      const totalPriceForSeller = sellerItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
+      
+      if (order.status === 'paid') {
+        totalPaid += totalPriceForSeller;
+      } else {
+        totalPending += totalPriceForSeller;
+      }
+    });
+
+    res.json({
+      totalPaid,
+      totalPending,
+    });
+
+  } catch (error) {
+    console.error('Error fetching seller stats:', error);
+    res.status(500).json({ message: 'Failed to fetch seller statistics' });
+  }
+});
+
+
+
 
 
 
@@ -677,7 +773,6 @@ app.get('/', (req, res) => {
 app.listen(port, () => {
   console.log(`Server is listening on port ${port}`);
 });
-
 
 
 
