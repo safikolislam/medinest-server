@@ -16,7 +16,7 @@ const port = process.env.PORT || 3000;
 
 app.use(
   cors({
-    origin: ['http://localhost:5173', 'http://localhost:5174', ],
+    origin: ['http://localhost:5173', 'http://localhost:5174','https://admirable-taffy-bafd88.netlify.app' ],
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     credentials: true,
     optionsSuccessStatus: 200,
