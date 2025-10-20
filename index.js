@@ -13,14 +13,8 @@ const app = express();
 const port = process.env.PORT || 3000;
 
 
-app.use(
-  cors({
-    origin: ['http://localhost:5173', 'http://localhost:5174','https://courageous-vacherin-33de11.netlify.app' ],
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    credentials: true,
-    optionsSuccessStatus: 200,
-  })
-);
+
+app.use(cors())
 
 app.use(express.json());
 
@@ -38,6 +32,7 @@ let medicinesCollection;
 let usersCollection;
 let categoriesCollection;
 let orderCollection;
+
 // async function run() {
 //   try {
     // await client.connect();
@@ -45,7 +40,8 @@ let orderCollection;
     medicinesCollection = database.collection('medicines');
     usersCollection = database.collection('users');
    categoriesCollection = database.collection('categories');
-   orderCollection=database.collection('orders')
+   orderCollection=database.collection('orders');
+  
 //     await client.db('admin').command({ ping: 1 });
 //     console.log('Connected to MongoDB!');
 //   } catch (error) {
@@ -146,6 +142,22 @@ app.get('/all-medicines', async (req, res) => {
 });
 
 
+app.get("/medicines/latest", async (req, res) => {
+  try {
+    const latestMedicines = await medicinesCollection
+      .find()
+      .sort({ _id: -1 }) // newest first
+      .limit(6)
+      .toArray();
+
+    res.send(latestMedicines);
+  } catch (error) {
+    console.error("Error fetching latest medicines:", error);
+    res.status(500).send({ message: "Failed to fetch latest medicines" });
+  }
+});
+
+
 
 app.get('/admin/medicines', verifyToken, verifyAdmin, async (req, res) => {
   const medicines = await medicinesCollection.find().toArray();
@@ -197,7 +209,7 @@ app.get('/medicines', verifyToken, verifySeller, async (req, res) => {
 
 
 
-// Get all medicines with a discount
+
 app.get('/discount-medicines', async (req, res) => {
   try {
     const discountedMedicines = await medicinesCollection.find({ discount: { $gt: 0 } }).toArray();
@@ -372,7 +384,7 @@ app.get('/categories', async (req, res) => {
   }
 });
 
-// POST new category
+
 app.post('/categories', async (req, res) => {
   try {
     const newCategory = req.body;
@@ -388,7 +400,7 @@ app.post('/categories', async (req, res) => {
   }
 });
 
-// PATCH update category
+
 app.patch('/categories/:id', async (req, res) => {
   try {
     const { id } = req.params;
@@ -410,7 +422,7 @@ app.patch('/categories/:id', async (req, res) => {
   }
 });
 
-// DELETE category
+
 app.delete('/categories/:id', async (req, res) => {
   try {
     const { id } = req.params;
@@ -461,7 +473,7 @@ app.post('/request-advertisement', verifyToken, verifySeller, async (req, res) =
     const result = await medicinesCollection.updateOne(
       {
         _id: new ObjectId(medicineId),
-        sellerEmail: email, // ✅ singular sellerEmail
+        sellerEmail: email,
         'advertisementRequest.status': { $ne: 'pending' },
       },
       {
@@ -529,7 +541,7 @@ app.post('/create-payment-intent', async (req, res) => {
     res.status(500).json({ error: e.message });
   }
 });
-// save order
+
 
 
 app.post('/add-medicine', async (req, res) => {
@@ -547,13 +559,13 @@ app.post('/add-medicine', async (req, res) => {
 });
 
 
-// Save order with status 'pending'
+
 app.post('/save-order', async (req, res) => {
     const orderData = req.body;
 
     const newOrder = {
         ...orderData,
-        status: 'pending',   // default status
+        status: 'pending',   
         createdAt: new Date()
     };
 
@@ -563,7 +575,7 @@ app.post('/save-order', async (req, res) => {
 
 
 
-//admin payment
+
 
 
 app.get('/admin/all-orders', async (req, res) => {
@@ -594,7 +606,7 @@ app.patch('/admin/orders/accept/:id', async (req, res) => {
   }
 });
 
-// New endpoint to get admin statistics
+
 app.get('/admin/stats', async (req, res) => {
   try {
     const allOrders = await orderCollection.find().toArray();
@@ -604,7 +616,7 @@ app.get('/admin/stats', async (req, res) => {
     let totalPending = 0;
 
     allOrders.forEach(order => {
-      // Use optional chaining and default to 0 to handle missing `totalPrice`
+ 
       const price = order.totalPrice || 0;
       totalRevenue += price;
 
@@ -626,7 +638,7 @@ app.get('/admin/stats', async (req, res) => {
   }
 });
 
-// New endpoint to get sales history for a chart
+
 app.get('/admin/sales-history', async (req, res) => {
   try {
     const today = new Date();
@@ -656,7 +668,7 @@ app.get('/admin/sales-history', async (req, res) => {
       }
     ]).toArray();
 
-    // Fill in missing dates with zero sales
+   
     const result = [];
     for (let i = 0; i < 7; i++) {
       const date = new Date(sevenDaysAgo);
@@ -679,7 +691,6 @@ app.get('/admin/sales-history', async (req, res) => {
 });
 
 
-//user history
 
 app.get('/user/my-orders', async (req, res) => {
     const userEmail = req.query.email;
@@ -696,7 +707,7 @@ app.get('/user/my-orders', async (req, res) => {
 });
 
 
-// Endpoint to fetch a seller's complete payment history
+
 
 app.get('/seller-orders', async (req, res) => {
   const sellerEmail = req.query.email;
@@ -710,7 +721,7 @@ app.get('/seller-orders', async (req, res) => {
     .sort({ createdAt: -1 })
     .toArray();
 
-  // Filter cart items for this seller only
+
   const filteredOrders = orders.map(order => ({
     ...order,
     cart: order.cart.filter(item => item.sellerEmail === sellerEmail)
@@ -718,7 +729,7 @@ app.get('/seller-orders', async (req, res) => {
 
   res.send(filteredOrders);
 });
-//seller homepage
+
 
 
 
@@ -734,7 +745,7 @@ app.get('/seller/stats', verifyToken, verifySeller, async (req, res) => {
     let totalPending = 0;
 
     orders.forEach(order => {
-      // Filter the items that belong to the current seller
+     
       const sellerItems = order.cart.filter(item => item.sellerEmail === sellerEmail);
       
       const totalPriceForSeller = sellerItems.reduce((sum, item) => sum + (item.price * item.quantity), 0);
@@ -773,7 +784,6 @@ app.get('/', (req, res) => {
 app.listen(port, () => {
   console.log(`Server is listening on port ${port}`);
 });
-
 
 
 
